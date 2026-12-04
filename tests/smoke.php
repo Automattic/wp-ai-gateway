@@ -341,11 +341,13 @@ namespace WpAiGatewaySmoke {
     class FakeRegistry
     {
         public bool $apiKeyAuthenticationBound = false;
+        public $authentication = null;
 
         public function getRegisteredProviderIds(): array { return ['example-provider']; }
         public function getProviderClassName(string $provider): string { unset($provider); return FakeProvider::class; }
         public function getProviderModel(string $provider, string $model, $config = null): FakeModel { unset($provider, $model, $config); return new FakeModel(); }
-        public function setProviderRequestAuthentication(string $provider, $authentication): void { unset($provider, $authentication); $this->apiKeyAuthenticationBound = true; }
+        public function getProviderRequestAuthentication(string $provider) { unset($provider); return $this->authentication; }
+        public function setProviderRequestAuthentication(string $provider, $authentication): void { unset($provider); $this->authentication = $authentication; $this->apiKeyAuthenticationBound = true; }
     }
 }
 
@@ -370,6 +372,18 @@ namespace {
     $models = Chubes4\WpAiGateway\RestController::handle_models(new WP_REST_Request(['Authorization' => 'Bearer valid-token']));
     assert_true(200 === $models->get_status() && 'site-default' === $models->get_data()['data'][0]['id'], 'Models should expose the routed alias.');
     assert_true(in_array('embedding_generation', $models->get_data()['data'][1]['capabilities'], true), 'Models should expose provider capabilities.');
+
+    // A key found under the provider's name replaces a plain API key, never the provider's own authentication.
+    update_option('connectors_ai_example_provider_api_key', 'host-key', false);
+    $custom = new class('') extends WordPress\AiClient\Providers\Http\DTO\ApiKeyRequestAuthentication {};
+    foreach (['none' => [null, true], 'plain key' => [new WordPress\AiClient\Providers\Http\DTO\ApiKeyRequestAuthentication('old'), true], 'provider-supplied' => [$custom, false]] as $case => [$current, $bound]) {
+        $registry->authentication = $current;
+        $registry->apiKeyAuthenticationBound = false;
+        Chubes4\WpAiGateway\RestController::handle_models(new WP_REST_Request(['Authorization' => 'Bearer valid-token']));
+        assert_true($bound === $registry->apiKeyAuthenticationBound, "Gateway key binding for {$case} authentication.");
+    }
+    $registry->authentication = null;
+    update_option('connectors_ai_example_provider_api_key', '', false);
 
     $text = Chubes4\WpAiGateway\RestController::handle_responses(new WP_REST_Request(
         ['Authorization' => 'Bearer valid-token'],

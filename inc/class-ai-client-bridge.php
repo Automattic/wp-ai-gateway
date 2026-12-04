@@ -290,6 +290,9 @@ final class AiClientBridge
     /**
      * Binds a provider API key to a registry when one is available.
      *
+     * A provider that supplies its own authentication (a subclass, or another method entirely)
+     * keeps it: a key found under its name, such as a host-defined constant, is not its credential.
+     *
      * @param object $registry WordPress AI Client provider registry.
      * @param string $provider Provider ID.
      * @return void
@@ -304,6 +307,11 @@ final class AiClientBridge
         }
 
         try {
+            $current = method_exists($registry, 'getProviderRequestAuthentication') ? $registry->getProviderRequestAuthentication($provider) : null;
+            if (null !== $current && ltrim($class, '\\') !== get_class($current)) {
+                return;
+            }
+
             $registry->setProviderRequestAuthentication($provider, new $class($key));
         } catch (\Throwable $e) {
             // Providers with custom or provider-supplied auth should continue without gateway-injected API keys.
