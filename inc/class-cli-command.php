@@ -42,7 +42,7 @@ final class CliCommand
     }
 
     /**
-     * Generates a short-lived, user-bound, site-default-only runtime token.
+     * Generates a short-lived, user-bound runtime token.
      *
      * ## OPTIONS
      *
@@ -53,7 +53,10 @@ final class CliCommand
      * : Human-readable runtime label.
      *
      * [--expires-in=<seconds>]
-     * : Credential lifetime in seconds. Defaults to 3600.
+     * : Credential lifetime in seconds (1–3600). Defaults to 3600.
+     *
+     * [--model=<id>]
+     * : Comma-separated list of allowed model aliases (site-default or provider:model-id). Defaults to site-default only.
      *
      * [--porcelain]
      * : Print only the one-time token.
@@ -72,12 +75,13 @@ final class CliCommand
             \WP_CLI::error('A valid --user=<id> is required.');
         }
 
-        $created = TokenAuthenticator::generate_client_token(
-            $assoc_args['label'] ?? 'Hosted runtime',
-            $expires_in,
-            [MODEL_SITE_DEFAULT],
-            $user_id
-        );
+        $models = isset($assoc_args['model']) ? explode(',', $assoc_args['model']) : [MODEL_SITE_DEFAULT];
+        try {
+            $created = wp_ai_gateway_issue_runtime_credential($user_id, $expires_in, $assoc_args['label'] ?? 'Hosted runtime', $models);
+        } catch (\InvalidArgumentException $e) {
+            \WP_CLI::error($e->getMessage());
+            return;
+        }
 
         if (isset($assoc_args['porcelain'])) {
             \WP_CLI::line($created['token']);
