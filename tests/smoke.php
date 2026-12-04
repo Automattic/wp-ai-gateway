@@ -260,6 +260,14 @@ namespace WordPress\AiClient\Providers\Http\DTO {
     }
 }
 
+namespace WordPress\AiClient\Files\DTO {
+    class File
+    {
+        public string $file;
+        public function __construct(string $file) { $this->file = $file; }
+    }
+}
+
 namespace WordPress\AiClient\Tools\DTO {
     class FunctionDeclaration
     {
@@ -432,6 +440,17 @@ namespace {
     assert_true('bash' === $GLOBALS['wp_ai_gateway_messages'][1]->parts[0]->content->getName(), 'Function call history must preserve its name.');
     assert_true('North Star' === $GLOBALS['wp_ai_gateway_messages'][2]->parts[0]->content->response, 'Function output must reach the provider-neutral response DTO.');
     assert_true('North Star' === $followup->get_data()['output'][0]['content'][0]['text'], 'Tool follow-up should produce final Responses text.');
+
+    $png = 'data:image/png;base64,iVBORw0KGgo=';
+    foreach ([$png => 200, '/etc/passwd' => 400] as $image => $expected) {
+        $vision = Chubes4\WpAiGateway\RestController::handle_responses(new WP_REST_Request(
+            ['Authorization' => 'Bearer valid-token'],
+            ['input' => [['role' => 'user', 'content' => [['type' => 'input_text', 'text' => 'What is this?'], ['type' => 'input_image', 'image_url' => $image]]]]]
+        ));
+        assert_true($expected === $vision->get_status(), "An input_image of {$image} must answer {$expected}.");
+    }
+    $vision_parts = $GLOBALS['wp_ai_gateway_messages'][0]->parts;
+    assert_true('What is this?' === $vision_parts[0]->content && $png === $vision_parts[1]->content->file, 'An input_image must reach the provider as a file part beside the text.');
 
     $bad_tool = Chubes4\WpAiGateway\RestController::handle_responses(new WP_REST_Request(['Authorization' => 'Bearer valid-token'], ['input' => 'bad', 'tools' => [['type' => 'code']]]));
     assert_true(400 === $bad_tool->get_status(), 'Unsupported capabilities must fail deterministically.');
