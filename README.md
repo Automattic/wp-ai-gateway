@@ -119,6 +119,15 @@ For a hosted or ephemeral runtime, issue a constrained credential instead:
 wp ai-gateway runtime-token --user=123 --expires-in=3600 --label=runtime-123 --porcelain
 ```
 
+A remote control plane acting as a site administrator can issue the same credential over REST. It is bound to the calling user, and `expires_in` is 1–3600 seconds (default 3600):
+
+```http
+POST /wp-json/wp-ai-gateway/v1/runtime-tokens
+{"expires_in": 3600, "label": "Agent runtime"}
+```
+
+The response is `201` with the same `{"token": ..., "client": {...}}` shape.
+
 Runtime credentials are independently revocable, bound to an existing WordPress user, limited to `site-default`, and expire after one hour by default. The plaintext token is returned once; only its SHA-256 hash is stored.
 
 List non-secret client metadata, rotate one client, or revoke one client without affecting others:

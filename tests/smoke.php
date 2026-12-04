@@ -102,6 +102,11 @@ namespace {
         {
             return $this->json;
         }
+
+        public function get_param(string $key)
+        {
+            return $this->json[$key] ?? null;
+        }
     }
 
     function add_action(): void {}
@@ -460,6 +465,12 @@ namespace {
     assert_true(200 === $runtime_response->get_status() && 7 === $GLOBALS['wp_ai_gateway_current_user_id'], 'Scoped credentials should bind Responses requests to their user.');
     $denied = Chubes4\WpAiGateway\RestController::handle_responses(new WP_REST_Request(['Authorization' => 'Bearer ' . $runtime['token']], ['model' => 'example-provider:example-model', 'input' => 'hello']));
     assert_true(403 === $denied->get_status(), 'Scoped credentials must enforce model policy.');
+
+    $GLOBALS['wp_ai_gateway_current_user_id'] = 8;
+    $minted = Chubes4\WpAiGateway\RestController::handle_runtime_tokens(new WP_REST_Request([], ['expires_in' => 600, 'label' => 'Agent runtime']));
+    $GLOBALS['wp_ai_gateway_current_user_id'] = 0;
+    $minted_response = Chubes4\WpAiGateway\RestController::handle_responses(new WP_REST_Request(['Authorization' => 'Bearer ' . $minted->get_data()['token']], ['model' => 'site-default', 'input' => 'hello']));
+    assert_true(201 === $minted->get_status() && 200 === $minted_response->get_status() && 8 === $GLOBALS['wp_ai_gateway_current_user_id'], 'Runtime tokens issued over REST should authenticate as the calling user.');
 
     $mediated = wp_ai_gateway_issue_runtime_credential(7, 300, 'Mediated runtime');
     $mediated_response = wp_ai_gateway_dispatch_openai_request('POST', '/responses', ['model' => 'site-default', 'input' => 'hello'], $mediated['token']);
