@@ -54,6 +54,45 @@ final class RestController
                 'permission_callback' => [self::class, 'permission_callback'],
             ]
         );
+
+        register_rest_route(
+            REST_NAMESPACE,
+            '/runtime-tokens',
+            [
+                'methods' => 'POST',
+                'callback' => [self::class, 'handle_runtime_tokens'],
+                'permission_callback' => static fn(): bool => current_user_can('manage_options'),
+                'args' => [
+                    'expires_in' => [
+                        'type' => 'integer',
+                        'minimum' => 1,
+                        'maximum' => 3600,
+                        'default' => 3600,
+                    ],
+                    'label' => [
+                        'type' => 'string',
+                        'default' => 'Agent runtime',
+                    ],
+                ],
+            ]
+        );
+    }
+
+    /**
+     * Issues a runtime credential bound to the calling administrator, as `wp ai-gateway runtime-token` does.
+     *
+     * @param WP_REST_Request $request REST request.
+     * @return WP_REST_Response
+     */
+    public static function handle_runtime_tokens(WP_REST_Request $request): WP_REST_Response
+    {
+        $issued = wp_ai_gateway_issue_runtime_credential(
+            get_current_user_id(),
+            (int) $request->get_param('expires_in'),
+            (string) $request->get_param('label')
+        );
+
+        return new WP_REST_Response($issued, 201);
     }
 
     /**
