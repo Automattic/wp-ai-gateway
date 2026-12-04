@@ -156,7 +156,7 @@ final class AiClientBridge
             }
             $messages[] = [
                 'role' => 'developer' === $role ? 'system' : $role,
-                'content' => self::responses_content_to_text($item['content'] ?? ''),
+                'content' => 'user' === $role ? self::responses_user_content($item['content'] ?? '') : self::responses_content_to_text($item['content'] ?? ''),
             ];
         }
 
@@ -182,6 +182,32 @@ final class AiClientBridge
             $normalized['max_tokens'] = $payload['max_output_tokens'];
         }
         return $normalized;
+    }
+
+    /**
+     * Converts a Responses user message's content to the message shape, keeping each
+     * input_image as an image_url part beside the text.
+     *
+     * @param mixed $content Responses content.
+     * @return string|list<array<string,mixed>>
+     */
+    private static function responses_user_content($content)
+    {
+        if (!is_array($content)) {
+            return self::responses_content_to_text($content);
+        }
+        $parts = [];
+        foreach ($content as $part) {
+            if (is_array($part) && 'input_image' === ($part['type'] ?? null)) {
+                $parts[] = ['type' => 'image_url', 'image_url' => ['url' => $part['image_url'] ?? null]];
+                continue;
+            }
+            $text = self::responses_content_to_text([$part]);
+            if ('' !== $text) {
+                $parts[] = ['type' => 'text', 'text' => $text];
+            }
+        }
+        return $parts;
     }
 
     /** Converts Responses message content parts to text. */
@@ -540,13 +566,14 @@ final class AiClientBridge
             if (isset($message['tool_calls'])) {
                 throw new \InvalidArgumentException('Only assistant messages may contain tool_calls.');
             }
-            if ('' === $content) {
+            $parts = self::user_message_parts($message['content'] ?? '');
+            if ([] === $parts) {
                 continue;
             }
 
             $normalized[] = new \WordPress\AiClient\Messages\DTO\Message(
                 \WordPress\AiClient\Messages\Enums\MessageRoleEnum::user(),
-                [new \WordPress\AiClient\Messages\DTO\MessagePart($content)]
+                $parts
             );
         }
 
@@ -782,6 +809,42 @@ final class AiClientBridge
         }
 
         return $vectors;
+    }
+
+    /**
+     * Converts user message content to AI Client parts: one per text part, and one
+     * file part per image_url part, in order.
+     *
+     * @param mixed $content Message content.
+     * @return list<object>
+     */
+    private static function user_message_parts($content): array
+    {
+        if (!is_array($content)) {
+            $text = self::message_content_to_text($content);
+            return '' === $text ? [] : [new \WordPress\AiClient\Messages\DTO\MessagePart($text)];
+        }
+
+        $parts = [];
+        foreach ($content as $part) {
+            if (!is_array($part)) {
+                continue;
+            }
+            if ('image_url' === ($part['type'] ?? null)) {
+                $url = is_array($part['image_url'] ?? null) ? ($part['image_url']['url'] ?? null) : null;
+                // Only an image data URI or an https URL: the AI Client reads any other string
+                // as a local file path, which would send server files to the provider.
+                if (!is_string($url) || !preg_match('#\A(?:data:image/[a-z0-9.+-]+;base64,|https://)#i', $url)) {
+                    throw new \InvalidArgumentException('Image parts require an image data URI or an https URL.');
+                }
+                $parts[] = new \WordPress\AiClient\Messages\DTO\MessagePart(new \WordPress\AiClient\Files\DTO\File($url));
+                continue;
+            }
+            if (is_string($part['text'] ?? null) && '' !== $part['text']) {
+                $parts[] = new \WordPress\AiClient\Messages\DTO\MessagePart($part['text']);
+            }
+        }
+        return $parts;
     }
 
     /**
