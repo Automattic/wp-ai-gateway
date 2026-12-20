@@ -27,7 +27,7 @@ Configured provider and model
 
 - Exposes OpenAI-compatible `/models`, `/responses`, and `/embeddings` REST endpoints.
 - Authenticates external clients with independently revocable site-issued bearer tokens.
-- Supports short-lived, WordPress-user-bound runtime credentials limited to `site-default`.
+- Supports short-lived, WordPress-user-bound runtime credentials scoped to an explicit list of models (default: `site-default`).
 - Routes `site-default` to the provider/model configured on the WordPress site.
 - Resolves provider API keys from Connectors-style options, constants, environment variables, or the `wp_ai_gateway_provider_api_key` filter.
 - Preserves provider-supplied authentication when a provider owns its own request-auth flow.
@@ -128,7 +128,9 @@ POST /wp-json/wp-ai-gateway/v1/runtime-tokens
 
 The response is `201` with the same `{"token": ..., "client": {...}}` shape.
 
-Runtime credentials are independently revocable, bound to an existing WordPress user, limited to `site-default`, and expire after one hour by default. The plaintext token is returned once; only its SHA-256 hash is stored.
+Runtime credentials allow only `site-default` unless you supply a model list. Use `--model=openai:gpt-x,openai:gpt-y` on the CLI, `"models": ["openai:gpt-x", "openai:gpt-y"]` in the REST body, or the fourth (`$models`) argument to `wp_ai_gateway_issue_runtime_credential()` in PHP. The list must be non-empty and contain only `site-default` or `provider:model-id` aliases. Include `site-default` explicitly if you want it alongside other models. Wildcards are not allowed, and qualified aliases require a provider registered with the WordPress AI Client.
+
+Runtime credentials are independently revocable and bound to an existing WordPress user. They expire after one hour by default when issued via CLI or REST, or after five minutes when issued via PHP. The plaintext token is returned once; only its SHA-256 hash is stored.
 
 List non-secret client metadata, rotate one client, or revoke one client without affecting others:
 

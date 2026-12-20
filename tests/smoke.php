@@ -103,6 +103,11 @@ namespace {
             return $this->json;
         }
 
+        public function has_param(string $key): bool
+        {
+            return is_array($this->json) && array_key_exists($key, $this->json);
+        }
+
         public function get_param(string $key)
         {
             return $this->json[$key] ?? null;
@@ -472,7 +477,47 @@ namespace {
     $minted_response = Chubes4\WpAiGateway\RestController::handle_responses(new WP_REST_Request(['Authorization' => 'Bearer ' . $minted->get_data()['token']], ['model' => 'site-default', 'input' => 'hello']));
     assert_true(201 === $minted->get_status() && 200 === $minted_response->get_status() && 8 === $GLOBALS['wp_ai_gateway_current_user_id'], 'Runtime tokens issued over REST should authenticate as the calling user.');
 
+    $alias = 'example-provider:example-model';
+    $scoped = wp_ai_gateway_issue_runtime_credential(7, 300, 'Model-scoped runtime', [$alias]);
+    foreach ([$alias => 200, 'site-default' => 403, 'example-provider:other-model' => 403] as $model => $expected) {
+        $response = wp_ai_gateway_dispatch_openai_request('POST', '/responses', ['model' => $model, 'input' => 'hello'], $scoped['token']);
+        assert_true($expected === $response->get_status(), "Model-scoped runtime request for {$model} must answer {$expected}.");
+    }
+    foreach ([
+        [[], 'non-empty list of strings'],
+        [['model' => $alias], 'non-empty list of strings'],
+        [[123], 'non-empty list of strings'],
+        [['example-model'], 'provider:model-id'],
+        [['example-provider:'], 'provider:model-id'],
+        [['*'], 'wildcard'],
+        [['unregistered-provider:example-model'], 'not registered'],
+    ] as [$models, $expected_message]) {
+        try {
+            wp_ai_gateway_issue_runtime_credential(7, 300, 'Invalid runtime', $models);
+            assert_true(false, 'Invalid model lists must be refused at issue time.');
+        } catch (InvalidArgumentException $e) {
+            assert_true(false !== strpos($e->getMessage(), $expected_message), 'Model validation must explain why issuance was refused.');
+        }
+    }
+    WordPress\AiClient\AiClient::$registry = null;
+    try {
+        wp_ai_gateway_issue_runtime_credential(7, 300, 'Registry unavailable', [$alias]);
+        assert_true(false, 'Qualified models must be refused when the registry is unavailable.');
+    } catch (InvalidArgumentException $e) {
+        assert_true(false !== strpos($e->getMessage(), 'registry is not available'), 'An unavailable registry must be reported.');
+    } finally {
+        WordPress\AiClient\AiClient::$registry = $registry;
+    }
+
+    $scoped_rest = Chubes4\WpAiGateway\RestController::handle_runtime_tokens(new WP_REST_Request([], ['expires_in' => 600, 'label' => 'Scoped runtime', 'models' => [$alias]]));
+    assert_true(201 === $scoped_rest->get_status() && [$alias] === $scoped_rest->get_data()['client']['allowed_models'], 'REST must pass the explicit model list to the issuer.');
+    foreach ([['*'], $alias, null] as $models) {
+        $invalid_rest = Chubes4\WpAiGateway\RestController::handle_runtime_tokens(new WP_REST_Request([], ['expires_in' => 600, 'models' => $models]));
+        assert_true(400 === $invalid_rest->get_status() && 'invalid_request_error' === $invalid_rest->get_data()['error']['type'], 'Invalid REST models must get an OpenAI-shaped 400.');
+    }
+
     $mediated = wp_ai_gateway_issue_runtime_credential(7, 300, 'Mediated runtime');
+    assert_true(403 === wp_ai_gateway_dispatch_openai_request('POST', '/responses', ['model' => $alias, 'input' => 'hello'], $mediated['token'])->get_status(), 'Omitting models must allow site-default only.');
     $mediated_response = wp_ai_gateway_dispatch_openai_request('POST', '/responses', ['model' => 'site-default', 'input' => 'hello'], $mediated['token']);
     assert_true(200 === $mediated_response->get_status(), 'Site-owned control planes should dispatch Responses in-process.');
     assert_true(wp_ai_gateway_revoke_runtime_credential($mediated['client']['id']), 'Runtime credentials should be revocable.');

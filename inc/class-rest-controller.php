@@ -73,6 +73,14 @@ final class RestController
                         'type' => 'string',
                         'default' => 'Agent runtime',
                     ],
+                    'models' => [
+                        'type' => 'array',
+                        'items' => ['type' => 'string'],
+                        'required' => false,
+                        // Validate the raw list in the handler to preserve OpenAI-shaped errors.
+                        'validate_callback' => '__return_true',
+                        'sanitize_callback' => static fn($models) => $models,
+                    ],
                 ],
             ]
         );
@@ -86,11 +94,21 @@ final class RestController
      */
     public static function handle_runtime_tokens(WP_REST_Request $request): WP_REST_Response
     {
-        $issued = wp_ai_gateway_issue_runtime_credential(
-            get_current_user_id(),
-            (int) $request->get_param('expires_in'),
-            (string) $request->get_param('label')
-        );
+        $models = $request->has_param('models') ? $request->get_param('models') : [MODEL_SITE_DEFAULT];
+        if (!is_array($models)) {
+            return OpenAiResponse::error('invalid_request_error', 'Runtime credential models must be a non-empty list of strings.', 400);
+        }
+
+        try {
+            $issued = wp_ai_gateway_issue_runtime_credential(
+                get_current_user_id(),
+                (int) $request->get_param('expires_in'),
+                (string) $request->get_param('label'),
+                $models
+            );
+        } catch (\InvalidArgumentException $e) {
+            return OpenAiResponse::error('invalid_request_error', $e->getMessage(), 400);
+        }
 
         return new WP_REST_Response($issued, 201);
     }
